@@ -1,0 +1,96 @@
+import org.hibernate.Session;
+import org.hibernate.SessionFactory;
+import org.hibernate.Transaction;
+import org.hibernate.cfg.Configuration;
+
+import javax.persistence.*;
+import java.util.List;
+
+// Entity class
+@Entity
+@Table(name = "Student")
+class Student {
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private int id;
+
+    @Column(name = "name")
+    private String name;
+
+    @Column(name = "course")
+    private String course;
+
+    public Student() {}
+
+    public Student(String name, String course) {
+        this.name = name;
+        this.course = course;
+    }
+
+    public int getId() { return id; }
+    public String getName() { return name; }
+    public String getCourse() { return course; }
+
+    public void setName(String name) { this.name = name; }
+    public void setCourse(String course) { this.course = course; }
+
+    @Override
+    public String toString() {
+        return "Student{id=" + id + ", name='" + name + "', course='" + course + "'}";
+    }
+}
+
+// Main class with Hibernate config and CRUD operations
+public class HibernateStudentCRUD {
+
+    public static void main(String[] args) {
+        Configuration cfg = new Configuration()
+                .addAnnotatedClass(Student.class)
+                .setProperty("hibernate.connection.driver_class", "com.mysql.cj.jdbc.Driver")
+                .setProperty("hibernate.connection.url", "jdbc:mysql://localhost:3306/your_database")
+                .setProperty("hibernate.connection.username", "your_username")
+                .setProperty("hibernate.connection.password", "your_password")
+                .setProperty("hibernate.dialect", "org.hibernate.dialect.MySQL8Dialect")
+                .setProperty("hibernate.hbm2ddl.auto", "update") // use "create" for first run
+                .setProperty("hibernate.show_sql", "true");
+
+        SessionFactory factory = cfg.buildSessionFactory();
+        Session session = factory.openSession();
+
+        // CREATE
+        Transaction tx1 = session.beginTransaction();
+        Student s1 = new Student("Prabhneet", "Operating Systems");
+        session.save(s1);
+        tx1.commit();
+        System.out.println("Student added: " + s1);
+
+        // READ
+        List<Student> students = session.createQuery("from Student", Student.class).list();
+        System.out.println("All Students:");
+        for (Student s : students) {
+            System.out.println(s);
+        }
+
+        // UPDATE
+        Transaction tx2 = session.beginTransaction();
+        Student toUpdate = session.get(Student.class, s1.getId());
+        if (toUpdate != null) {
+            toUpdate.setCourse("Advanced Backend");
+            session.update(toUpdate);
+            System.out.println("Updated Student: " + toUpdate);
+        }
+        tx2.commit();
+
+        // DELETE
+        Transaction tx3 = session.beginTransaction();
+        Student toDelete = session.get(Student.class, s1.getId());
+        if (toDelete != null) {
+            session.delete(toDelete);
+            System.out.println("Deleted Student: " + toDelete);
+        }
+        tx3.commit();
+
+        session.close();
+        factory.close();
+    }
+}
