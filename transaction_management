@@ -1,0 +1,179 @@
+import org.springframework.context.annotation.*;
+import org.springframework.transaction.annotation.EnableTransactionManagement;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.orm.hibernate5.HibernateTransactionManager;
+import org.springframework.orm.hibernate5.LocalSessionFactoryBean;
+
+import javax.persistence.*;
+import org.hibernate.SessionFactory;
+import org.hibernate.Session;
+import org.hibernate.cfg.Environment;
+
+import java.util.Properties;
+
+// Entity: Account
+@Entity
+@Table(name = "Account")
+class Account {
+    @Id
+    private int id;
+
+    @Column
+    private String name;
+
+    @Column
+    private double balance;
+
+    public Account() {}
+    public Account(int id, String name, double balance) {
+        this.id = id;
+        this.name = name;
+        this.balance = balance;
+    }
+
+    public int getId() { return id; }
+    public String getName() { return name; }
+    public double getBalance() { return balance; }
+
+    public void setBalance(double balance) { this.balance = balance; }
+
+    @Override
+    public String toString() {
+        return "Account{id=" + id + ", name='" + name + "', balance=" + balance + "}";
+    }
+}
+
+// Entity: TransactionLog
+@Entity
+@Table(name = "TransactionLog")
+class TransactionLog {
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private int id;
+
+    @Column
+    private String message;
+
+    public TransactionLog() {}
+    public TransactionLog(String message) {
+        this.message = message;
+    }
+}
+
+// DAO Layer
+interface AccountDAO {
+    Account getAccount(int id);
+    void updateAccount(Account account);
+    void logTransaction(String message);
+}
+
+class AccountDAOImpl implements AccountDAO {
+    private final SessionFactory sessionFactory;
+
+    public AccountDAOImpl(SessionFactory sessionFactory) {
+        this.sessionFactory = sessionFactory;
+    }
+
+    public Account getAccount(int id) {
+        return sessionFactory.getCurrentSession().get(Account.class, id);
+    }
+
+    public void updateAccount(Account account) {
+        sessionFactory.getCurrentSession().update(account);
+    }
+
+    public void logTransaction(String message) {
+        sessionFactory.getCurrentSession().save(new TransactionLog(message));
+    }
+}
+
+// Service Layer
+class BankingService {
+    private final AccountDAO dao;
+
+    public BankingService(AccountDAO dao) {
+        this.dao = dao;
+    }
+
+    @Transactional
+    public void transferMoney(int fromId, int toId, double amount) {
+        Account from = dao.getAccount(fromId);
+        Account to = dao.getAccount(toId);
+
+        if (from.getBalance() < amount) {
+            throw new RuntimeException("Insufficient funds");
+        }
+
+        from.setBalance(from.getBalance() - amount);
+        to.setBalance(to.getBalance() + amount);
+
+        dao.updateAccount(from);
+        dao.updateAccount(to);
+        dao.logTransaction("Transferred ₹" + amount + " from " + from.getName() + " to " + to.getName());
+    }
+}
+
+// Spring Configuration
+@Configuration
+@EnableTransactionManagement
+class AppConfig {
+
+    @Bean
+    public LocalSessionFactoryBean sessionFactory() {
+        LocalSessionFactoryBean factory = new LocalSessionFactoryBean();
+        factory.setAnnotatedClasses(Account.class, TransactionLog.class);
+
+        Properties props = new Properties();
+        props.put(Environment.DRIVER, "com.mysql.cj.jdbc.Driver");
+        props.put(Environment.URL, "jdbc:mysql://localhost:3306/your_database");
+        props.put(Environment.USER, "your_username");
+        props.put(Environment.PASS, "your_password");
+        props.put(Environment.DIALECT, "org.hibernate.dialect.MySQL8Dialect");
+        props.put(Environment.HBM2DDL_AUTO, "update");
+        props.put(Environment.SHOW_SQL, "true");
+
+        factory.setHibernateProperties(props);
+        return factory;
+    }
+
+    @Bean
+    public HibernateTransactionManager transactionManager(SessionFactory sf) {
+        return new HibernateTransactionManager(sf);
+    }
+
+    @Bean
+    public AccountDAO accountDAO(SessionFactory sf) {
+        return new AccountDAOImpl(sf);
+    }
+
+    @Bean
+    public BankingService bankingService(AccountDAO dao) {
+        return new BankingService(dao);
+    }
+}
+
+// Main Runner
+public class BankingApp {
+    public static void main(String[] args) {
+        AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext(AppConfig.class);
+        BankingService service = context.getBean(BankingService.class);
+
+        // Setup accounts (run once)
+        Session session = context.getBean(SessionFactory.class).openSession();
+        session.beginTransaction();
+        session.save(new Account(1, "Alice", 5000));
+        session.save(new Account(2, "Bob", 3000));
+        session.getTransaction().commit();
+        session.close();
+
+        // Perform transfer
+        try {
+            service.transferMoney(1, 2, 1000);
+            System.out.println("Transfer successful.");
+        } catch (Exception e) {
+            System.out.println("Transfer failed: " + e.getMessage());
+        }
+
+        context.close();
+    }
+}
